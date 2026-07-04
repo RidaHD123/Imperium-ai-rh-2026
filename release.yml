@@ -1,0 +1,63 @@
+name: release
+
+# THIS is what produces the downloadable .exe/.dmg/.AppImage files.
+#
+# Trigger: push a git tag starting with "v" (e.g. v0.1.0). You do NOT need to
+# manually click "Create Release" in the GitHub UI first - tauri-action
+# creates the release for you and attaches the built installers to it.
+#
+#   git tag v0.1.0
+#   git push origin v0.1.0
+#
+# The previous version of this file used `on: release: types: [created]`,
+# which requires a release to already exist AND doesn't grant write access
+# to GITHUB_TOKEN by default (GitHub changed the default token permission to
+# read-only in 2023) - so even a successful build had no permission to
+# upload its own output. Both issues are fixed below.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write   # required so tauri-action can create the release and upload assets
+
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Linux GTK/WebKit deps
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Build and publish
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "IMPERIUM AI RH ${{ github.ref_name }}"
+          releaseBody: "Automated build. See README for setup and API key configuration."
+          releaseDraft: true
+          prerelease: false
+          args: --no-default-features
